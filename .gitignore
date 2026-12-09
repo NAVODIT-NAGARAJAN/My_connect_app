@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Secrets and environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Database dumps and backups
+backups/
+dump/
+*.dump
+*.bson
+*.archive
+
+# Runtime artifacts and logs
+*.log
+npm-debug.log*
+coverage/
+.DS_Store
+Thumbs.db
