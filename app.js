@@ -14,6 +14,7 @@ const followUpRoutes = require('./routes/followUpRoutes');
 const telephonyConfigRoutes = require('./routes/telephonyConfigRoutes');
 const telephonyWebhookRoutes = require('./routes/telephonyWebhookRoutes');
 const callLogRoutes = require('./routes/callLogRoutes');
+const reportingRoutes = require('./routes/reportingRoutes');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { getConfig } = require('./config/env');
 
@@ -126,6 +127,7 @@ function createApp(options = {}) {
 app.use('/api/telephony/config', telephonyConfigRoutes);
 app.use('/api/telephony/webhooks', telephonyWebhookRoutes);
 app.use('/api/call-logs', callLogRoutes);
+app.use('/api/reports', reportingRoutes);
 
     app.use(notFoundHandler);
     app.use(errorHandler);

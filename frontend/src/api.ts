@@ -50,6 +50,41 @@ function query(params: Record<string, string | number | boolean | undefined>) {
   return result ? `?${result}` : '';
 }
 
+export interface ReportOverview {
+  organizationId: string;
+  branchId: string | null;
+  from: string;
+  to: string;
+  generatedAt: string;
+  totals: {
+    customers: number;
+    leads: number;
+    openLeads: number;
+    wonLeads: number;
+    lostLeads: number;
+    followUpsDue: number;
+    calls: number;
+    answeredCalls: number;
+    missedCalls: number;
+    talkSeconds: number;
+  };
+  leadsByStatus: { status: string; count: number }[];
+  leadsByPriority: { priority: string; count: number }[];
+  callsByStatus: { status: string; count: number }[];
+  callsByDay: { date: string; calls: number; answered: number; missed: number; talkSeconds: number }[];
+  employeePerformance: {
+    employeeId: string;
+    name: string;
+    calls: number;
+    answered: number;
+    missed: number;
+    talkSeconds: number;
+    leadsAssigned: number;
+    leadsWon: number;
+    followUpsCompleted: number;
+  }[];
+}
+
 export const api = {
   login: (employeeId: string, password: string, organizationCode?: string) =>
     request<{ token: string; employee: User }>('/api/auth/login', {
@@ -90,6 +125,8 @@ export const api = {
   callLog: (id: string) => request<{ callLog: CallLog }>(`/api/call-logs/${id}`),
   callRecordingMeta: (id: string) =>
     request<{ recording: { available: boolean; durationSeconds?: number | null; contentType?: string | null; bytes?: number | null } }>(`/api/call-logs/${id}/recording/meta`),
+  reportsOverview: (params: { organizationId?: string; from?: string; to?: string; branchId?: string }) =>
+    request<{ report: ReportOverview }>(`/api/reports/overview${query(params)}`),
   callRecordingBlobUrl: async (id: string): Promise<string> => {
     const token = localStorage.getItem('myconnect.accessToken');
     const headers = new Headers();

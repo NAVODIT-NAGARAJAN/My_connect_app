@@ -16,6 +16,7 @@ import { LeadsPage } from './pages/LeadsPage';
 import { FollowUpsPage } from './pages/FollowUpsPage';
 import { CallLogsPage } from './pages/CallLogsPage';
 import { TelephonyConfigPage } from './pages/TelephonyConfigPage';
+import { ReportsPage } from './pages/ReportsPage';
 import './app.css';
 
 function ProtectedLayout() {
@@ -31,7 +32,7 @@ function LoginRoute() {
 }
 
 function App() {
-  return <AuthProvider><WorkspaceProvider><Routes><Route path="/login" element={<LoginRoute />} /><Route element={<ProtectedLayout />}><Route path="/" element={<OverviewPage />} /><Route path="/organizations" element={<OrganizationsPage />} /><Route path="/branches" element={<BranchesPage />} /><Route path="/employees" element={<EmployeesPage />} /><Route path="/customers" element={<CustomersPage />} /><Route path="/leads" element={<LeadsPage />} /><Route path="/follow-ups" element={<FollowUpsPage />} /><Route path="/call-logs" element={<CallLogsPage />} /><Route path="/telephony" element={<TelephonyConfigPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes></WorkspaceProvider></AuthProvider>;
+  return <AuthProvider><WorkspaceProvider><Routes><Route path="/login" element={<LoginRoute />} /><Route element={<ProtectedLayout />}><Route path="/" element={<OverviewPage />} /><Route path="/organizations" element={<OrganizationsPage />} /><Route path="/branches" element={<BranchesPage />} /><Route path="/employees" element={<EmployeesPage />} /><Route path="/customers" element={<CustomersPage />} /><Route path="/leads" element={<LeadsPage />} /><Route path="/follow-ups" element={<FollowUpsPage />} /><Route path="/call-logs" element={<CallLogsPage />} /><Route path="/telephony" element={<TelephonyConfigPage />} /><Route path="/reports" element={<ReportsPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes></WorkspaceProvider></AuthProvider>;
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>);

@@ -30,17 +30,28 @@ Last updated: 2026-12-10
 - Integration coverage verifies metadata does not leak locators, stored bytes are served with the expected content type, downloads are audited, provider-only recordings return 404, and another organization's employee receives 404.
 - Storage is configured through `RECORDING_STORAGE_*` environment variables (see `.env.example`). No cloud credentials are present in this environment, so no live cloud-storage integration is claimed; the independent service layer is implemented and tested against a real local HTTP object prefix.
 
+### Phase 4 — Reporting and analytics (service and UI complete)
+- `services/reporting.js` computes organization reports from real MongoDB counts and aggregations (`Lead`, `Customer`, `CallLog`, `FollowUp`), grouped by lead status/priority, call status, and UTC day, plus per-employee performance with names joined from `Employee`.
+- `routes/reportingRoutes.js` exposes `GET /api/reports/overview?organizationId&from&to&branchId` behind JWT auth and role gating. Scope is derived from the verified `req.user`: organization admins are pinned to their own organization, branch managers to their branch, and employees to their own assigned leads/calls/follow-ups. A central super admin must name an organization. Ranges default to 30 days and are capped at 366 days.
+- Frontend: a Reports page with range presets (7/30/90 days), metric tiles, status bar lists, a per-day call table, and an employee performance table; refetches on realtime metric updates. The reporting route and nav entry are wired for every signed-in role.
+- Integration coverage in `tests/integration/reporting.test.js` verifies tenant-scoped totals and breakdowns, employee-level self-scoping (no colleague or cross-tenant leakage), the synthetic self-row behavior, and the super-admin organization requirement.
+
+### Background jobs
+- Follow-up reminders run on a 60-second sweep and claim each reminder exactly once.
+- Vehicle for other recurring work exists (`services/followUpReminders.js` pattern); job scheduling, retry observability, and stuck-job recovery are not yet generalized.
+
 ## Verification baseline
-- Backend: 77 tests passing (run `npm test` to confirm the current count).
-- Frontend: production build succeeds (run `npm run build --prefix frontend`).
+- Backend: **80 tests passing, 6 suites, 0 failures** (`npm test`).
+- Frontend: production build succeeds (`npm run build --prefix frontend`).
 
 ## Current phase
-- PHASE 4 — Reporting/analytics and reliable background jobs, then production readiness.
+- PHASE 5 — Mobile/responsive refinement, production readiness, monitoring, backups, CI/CD.
 
 ## Remaining work
 - Copy provider recording bytes into configured object storage from the real provider webhook/callback flow once a provider account is provisioned.
-- Reporting/analytics and employee performance views.
-- Reliable background-job hardening, monitoring, backups, deployment, and CI/CD.
+- Mobile/responsive polish on the main operating pages.
+- Background-job hardening: retries, dead-letter handling, and metrics.
+- Production readiness: deployment, monitoring, backups, security review, CI/CD.
 
 ## External blockers
 - **Telephony provider credentials are not configured in this environment.** Real incoming/outgoing calling and provider recording callbacks cannot be verified until an account, credentials, and the two central numbers per organization are supplied. No calling is faked.

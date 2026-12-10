@@ -14,6 +14,7 @@ const nav = [
   { to: '/follow-ups', label: 'Follow-ups', icon: '◷', roles: ['super_admin', 'org_admin', 'branch_manager', 'employee'] },
   { to: '/call-logs', label: 'Call logs', icon: '☎', roles: ['super_admin', 'org_admin', 'branch_manager', 'employee'] },
   { to: '/telephony', label: 'Telephony', icon: '⌁', roles: ['super_admin', 'org_admin', 'branch_manager', 'employee'] },
+  { to: '/reports', label: 'Reports', icon: '▤' },
 ];
 
 export function AppLayout() {
