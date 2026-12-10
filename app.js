@@ -124,10 +124,25 @@ function createApp(options = {}) {
     app.use('/api/customers', customerRoutes);
     app.use('/api/leads', leadRoutes);
     app.use('/api/follow-ups', followUpRoutes);
-app.use('/api/telephony/config', telephonyConfigRoutes);
-app.use('/api/telephony/webhooks', telephonyWebhookRoutes);
-app.use('/api/call-logs', callLogRoutes);
-app.use('/api/reports', reportingRoutes);
+    app.use('/api/telephony/config', telephonyConfigRoutes);
+    app.use('/api/telephony/webhooks', telephonyWebhookRoutes);
+    app.use('/api/call-logs', callLogRoutes);
+    app.use('/api/reports', reportingRoutes);
+
+    // Production: serve the built frontend from the same process. The build
+    // output is gitignored, so this only activates when frontend/dist exists
+    // (local `npm run build`, container image, or CI artifact). API and
+    // socket paths are excluded so routing stays with the backend.
+    const fs = require('fs');
+    const path = require('path');
+    const frontendDist = path.join(__dirname, 'frontend', 'dist');
+    if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+        app.use(express.static(frontendDist));
+        app.get('*', (req, res, next) => {
+            if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io')) return next();
+            return res.sendFile(path.join(frontendDist, 'index.html'));
+        });
+    }
 
     app.use(notFoundHandler);
     app.use(errorHandler);

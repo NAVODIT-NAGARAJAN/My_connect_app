@@ -44,14 +44,19 @@ Last updated: 2026-12-10
 - Backend: **80 tests passing, 6 suites, 0 failures** (`npm test`).
 - Frontend: production build succeeds (`npm run build --prefix frontend`).
 
+### Phase 5 — Production readiness foundations
+- CI: `.github/workflows/ci.yml` runs the full backend test suite and the frontend production build on pushes and pull requests.
+- Container: a multi-stage `Dockerfile` builds the frontend, installs production dependencies only, runs as the `node` user, and takes all configuration from the environment. `.dockerignore` excludes local artifacts and `.env` files.
+- Single-process serving: when `frontend/dist` exists, Express serves the built SPA with an index fallback; unknown API and socket paths still return the JSON 404 handler. Verified by `npm run smoke:static` and by the full test suite with the build present.
+
 ## Current phase
-- PHASE 5 — Mobile/responsive refinement, production readiness, monitoring, backups, CI/CD.
+- PHASE 6 — Mobile/responsive refinement, monitoring, backups, and final security hardening.
 
 ## Remaining work
 - Copy provider recording bytes into configured object storage from the real provider webhook/callback flow once a provider account is provisioned.
 - Mobile/responsive polish on the main operating pages.
 - Background-job hardening: retries, dead-letter handling, and metrics.
-- Production readiness: deployment, monitoring, backups, security review, CI/CD.
+- Monitoring, backups, final security review, and a documented deployment runbook.
 
 ## External blockers
 - **Telephony provider credentials are not configured in this environment.** Real incoming/outgoing calling and provider recording callbacks cannot be verified until an account, credentials, and the two central numbers per organization are supplied. No calling is faked.
