@@ -22,28 +22,28 @@ Last updated: 2026-12-10
 
 ### Phase 3 — Call recordings: service layer
 - Recording metadata is stored on `CallLog` (`providerUrl`, `storageKey`, `durationSeconds`, `contentType`, `bytes`). API responses expose only availability and metadata — never the provider URL or object key.
-- An S3-compatible object-storage adapter in `services/recordingStorage.js` uses SigV4 signing with Node built-ins only (no new dependency). It supports signed PUT/GET, presigned GET URLs capped at 900 seconds, and a public-read prefix fallback.
+- An S3-compatible object-storage adapter in `backend/services/recordingStorage.js` uses SigV4 signing with Node built-ins only (no new dependency). It supports signed PUT/GET, presigned GET URLs capped at 900 seconds, and a public-read prefix fallback.
 - Object keys are server-derived (`recordings/<organizationId>/<callLogId>.audio`), never from client or provider strings.
-- Controls in `utils/recording.js` copy bytes into configured storage, resolve playback only from our own stored objects, and audit every authorized download (`action: download`). A provider URL alone is intentionally not playable or redirectable; bytes must first be copied into our storage.
+- Controls in `backend/utils/recording.js` copy bytes into configured storage, resolve playback only from our own stored objects, and audit every authorized download (`action: download`). A provider URL alone is intentionally not playable or redirectable; bytes must first be copied into our storage.
 - Routes: `GET /api/call-logs/:id/recording/meta` and tenant/branch/employee-scoped `GET /api/call-logs/:id/recording`.
 - Frontend: the Call Logs page has a Recording column with a lazily fetched, authenticated blob player; the JWT is attached only to same-origin API requests and object URLs are revoked on unmount.
 - Integration coverage verifies metadata does not leak locators, stored bytes are served with the expected content type, downloads are audited, provider-only recordings return 404, and another organization's employee receives 404.
-- Storage is configured through `RECORDING_STORAGE_*` environment variables (see `.env.example`). No cloud credentials are present in this environment, so no live cloud-storage integration is claimed; the independent service layer is implemented and tested against a real local HTTP object prefix.
+- Storage is configured through `RECORDING_STORAGE_*` environment variables (see `backend/.env.example`). No cloud credentials are present in this environment, so no live cloud-storage integration is claimed; the independent service layer is implemented and tested against a real local HTTP object prefix.
 
 ### Phase 4 — Reporting and analytics (service and UI complete)
-- `services/reporting.js` computes organization reports from real MongoDB counts and aggregations (`Lead`, `Customer`, `CallLog`, `FollowUp`), grouped by lead status/priority, call status, and UTC day, plus per-employee performance with names joined from `Employee`.
-- `routes/reportingRoutes.js` exposes `GET /api/reports/overview?organizationId&from&to&branchId` behind JWT auth and role gating. Scope is derived from the verified `req.user`: organization admins are pinned to their own organization, branch managers to their branch, and employees to their own assigned leads/calls/follow-ups. A central super admin must name an organization. Ranges default to 30 days and are capped at 366 days.
+- `backend/services/reporting.js` computes organization reports from real MongoDB counts and aggregations (`Lead`, `Customer`, `CallLog`, `FollowUp`), grouped by lead status/priority, call status, and UTC day, plus per-employee performance with names joined from `Employee`.
+- `backend/routes/reportingRoutes.js` exposes `GET /api/reports/overview?organizationId&from&to&branchId` behind JWT auth and role gating. Scope is derived from the verified `req.user`: organization admins are pinned to their own organization, branch managers to their branch, and employees to their own assigned leads/calls/follow-ups. A central super admin must name an organization. Ranges default to 30 days and are capped at 366 days.
 - Frontend: a Reports page with range presets (7/30/90 days), metric tiles, status bar lists, a per-day call table, and an employee performance table; refetches on realtime metric updates. The reporting route and nav entry are wired for every signed-in role.
-- Integration coverage in `tests/integration/reporting.test.js` verifies tenant-scoped totals and breakdowns, employee-level self-scoping (no colleague or cross-tenant leakage), the synthetic self-row behavior, and the super-admin organization requirement.
+- Integration coverage in `backend/tests/integration/reporting.test.js` verifies tenant-scoped totals and breakdowns, employee-level self-scoping (no colleague or cross-tenant leakage), the synthetic self-row behavior, and the super-admin organization requirement.
 
 ### Background jobs
 - Follow-up reminders run on a 60-second sweep and claim each reminder exactly once.
-- Vehicle for other recurring work exists (`services/followUpReminders.js` pattern); job scheduling, retry observability, and stuck-job recovery are not yet generalized.
+- Vehicle for other recurring work exists (`backend/services/followUpReminders.js` pattern); job scheduling, retry observability, and stuck-job recovery are not yet generalized.
 
 ## Verification baseline
-- Backend: **83 tests passing, 7 suites, 0 failures** (`npm test`).
-- Frontend: production build succeeds (`npm run build --prefix frontend`).
-- Static serving smoke check: `npm run smoke:static`.
+- Backend: **83 tests passing, 7 suites, 0 failures** (`cd backend && npm test`).
+- Frontend: production build succeeds (`cd frontend && npm run build`).
+- Static serving smoke check: `cd backend && npm run smoke:static`.
 
 ### Phase 5 — Production readiness foundations
 - CI: `.github/workflows/ci.yml` runs the full backend test suite and the frontend production build on pushes and pull requests.

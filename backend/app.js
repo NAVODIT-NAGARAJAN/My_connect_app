@@ -104,7 +104,7 @@ function createApp(options = {}) {
     app.get('/', (req, res, next) => {
         const fs = require('fs');
         const path = require('path');
-        const indexPath = path.join(__dirname, 'frontend', 'dist', 'index.html');
+        const indexPath = path.join(__dirname, '..', 'frontend', 'dist', 'index.html');
         if (fs.existsSync(indexPath)) {
             return res.sendFile(indexPath);
         }
@@ -149,7 +149,7 @@ function createApp(options = {}) {
     // socket paths are excluded so routing stays with the backend.
     const fs = require('fs');
     const path = require('path');
-    const frontendDist = path.join(__dirname, 'frontend', 'dist');
+    const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
     if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
         app.use(express.static(frontendDist));
         app.get('*', (req, res, next) => {

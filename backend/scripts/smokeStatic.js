@@ -1,6 +1,6 @@
 // Manual smoke check: the production app should serve the built frontend
 // at `/`, fall back to index.html for SPA routes, and still return JSON
-// 404 for unknown API paths. Run after `npm run build --prefix frontend`.
+// 404 for unknown API paths. Run after building `frontend/` once.
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'integration-test-secret-that-is-long-enough';
 

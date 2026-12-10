@@ -13,17 +13,17 @@ FROM node:20-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server.js app.js ./
-COPY config ./config
-COPY middleware ./middleware
-COPY models ./models
-COPY routes ./routes
-COPY services ./services
-COPY utils ./utils
-COPY scripts/bootstrap.js ./scripts/bootstrap.js
+COPY backend/server.js backend/app.js ./
+COPY backend/config ./config
+COPY backend/middleware ./middleware
+COPY backend/models ./models
+COPY backend/routes ./routes
+COPY backend/services ./services
+COPY backend/utils ./utils
+COPY backend/scripts/bootstrap.js ./scripts/bootstrap.js
 COPY --from=frontend-build /build/frontend/dist ./frontend/dist
 
 EXPOSE 3000

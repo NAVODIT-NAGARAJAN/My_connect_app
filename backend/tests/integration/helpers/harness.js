@@ -7,7 +7,8 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
-const ROOT = path.resolve(__dirname, '../../..');
+// backend/tests/integration/helpers -> repo root is four levels up.
+const ROOT = path.resolve(__dirname, '../../../..');
 
 const TEST_PASSWORD = 'Passw0rd!123';
 const SUPER_ADMIN_PASSWORD = 'SuperAdmin!123';
@@ -105,14 +106,14 @@ function makeClient(baseUrl) {
     };
 }
 
-// Runs a project script as a real child process against the test database.
+// Runs a backend script as a real child process against the test database.
 async function runScript(script, args = [], env = {}) {
     try {
         const result = await execFileAsync(
             process.execPath,
-            [script, ...args],
+            [path.join(ROOT, 'backend', script), ...args],
             {
-                cwd: ROOT,
+                cwd: path.join(ROOT, 'backend'),
                 env: { ...process.env, ...env },
                 timeout: 120000
             }
