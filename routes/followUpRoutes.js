@@ -11,6 +11,7 @@ const { pagination, requiredDate, optionalDate, pageResponse } = require('../uti
 const { scopedListFilter, findAssignableEmployee, findScopedDocument } = require('../utils/crmScope');
 const { recordAudit, snapshotChanges } = require('../utils/audit');
 const { emitAfterSave } = require('../utils/realtime');
+const { publishLater } = require('../services/dashboardMetrics');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -78,6 +79,7 @@ router.post(
             resourceId: followUp._id
         });
         emitAfterSave('followup:created', followUp, { followUp });
+        publishLater(followUp.organizationId);
         res.status(201).json({ message: 'Follow-up scheduled successfully', followUp });
     })
 );
@@ -141,6 +143,7 @@ router.patch(
             changes: snapshotChanges(before, followUp, ['scheduledAt', 'channel', 'status', 'assignedTo', 'completedAt', 'outcome'])
         });
         emitAfterSave(followUp.status === 'completed' ? 'followup:completed' : 'followup:updated', followUp, { followUp });
+        publishLater(followUp.organizationId);
         res.json({ message: 'Follow-up updated successfully', followUp });
     })
 );
@@ -167,6 +170,7 @@ router.delete(
             resourceId: followUp._id
         });
         emitAfterSave('followup:updated', followUp, { followUp });
+        publishLater(followUp.organizationId);
         res.json({ message: 'Follow-up cancelled successfully', followUp });
     })
 );

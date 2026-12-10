@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useWorkspace } from '../workspace';
+import { useRealtime } from '../realtimeContext';
 import { ErrorNotice, Field, FormActions, Modal, PageHeader, Panel, StatusPill } from '../components';
 import type { Branch, Customer, Employee, Lead, LeadPriority, LeadSource, LeadStatus, Pagination } from '../types';
 
@@ -12,6 +13,7 @@ const sources: LeadSource[] = ['website', 'referral', 'phone', 'email', 'social'
 export function LeadsPage() {
   const { user } = useAuth();
   const { organizationId } = useWorkspace();
+  const { on } = useRealtime();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -36,7 +38,13 @@ export function LeadsPage() {
       setLeads(leadResponse.leads); setPagination(leadResponse.pagination); setCustomers(customerResponse.customers); setEmployees(employeeResponse.employees); setBranches(branchResponse.branches);
     } catch (caught) { setError(caught); }
   }
-  useEffect(() => { const timer = window.setTimeout(() => void load(), 180); return () => window.clearTimeout(timer); }, [search, status, priority, page, organizationId, user?.organizationId]);
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => {
+    const events = ['lead:created', 'lead:updated', 'lead:assigned'] as const;
+    const removers = events.map((event) => on(event, () => setReloadKey((current) => current + 1)));
+    return () => removers.forEach((remove) => remove());
+  }, [on]);
+  useEffect(() => { const timer = window.setTimeout(() => void load(), 180); return () => window.clearTimeout(timer); }, [search, status, priority, page, organizationId, user?.organizationId, reloadKey]);
 
   async function updateLead(lead: Lead, body: Record<string, unknown>) {
     try { await api.updateLead(lead._id, body); await load(); } catch (caught) { setError(caught); }

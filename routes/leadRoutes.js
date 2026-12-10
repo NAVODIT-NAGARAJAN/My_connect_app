@@ -10,6 +10,7 @@ const { ValidationError, ForbiddenError } = require('../utils/errors');
 const { recordAudit, snapshotChanges } = require('../utils/audit');
 const { pagination, searchRegex, optionalDate, optionalNumber, pageResponse } = require('../utils/crmInput');
 const { emitAfterSave } = require('../utils/realtime');
+const { publishLater } = require('../services/dashboardMetrics');
 const {
     organizationForRequest,
     scopedListFilter,
@@ -95,6 +96,7 @@ router.post(
         });
         const result = safe(lead);
         emitAfterSave('lead:created', lead, { lead: result });
+        publishLater(lead.organizationId);
         res.status(201).json({ message: 'Lead created successfully', lead: result });
     })
 );
@@ -191,6 +193,7 @@ router.patch(
         });
         const result = safe(lead);
         emitAfterSave('lead:updated', lead, { lead: result });
+        publishLater(lead.organizationId);
         res.json({ message: 'Lead updated successfully', lead: result });
     })
 );
@@ -225,6 +228,7 @@ router.post(
         });
         const result = safe(lead);
         emitAfterSave('lead:assigned', lead, { lead: result });
+        publishLater(lead.organizationId);
         res.json({ message: 'Lead assigned successfully', lead: result });
     })
 );

@@ -131,9 +131,17 @@ export interface CallLog {
   endedAt?: string | null;
   durationSeconds?: number;
   recordingAvailable?: boolean;
+  recording?: RecordingMeta;
   statusHistory: { status: CallStatus; at: string }[];
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface RecordingMeta {
+  available: boolean;
+  durationSeconds?: number | null;
+  contentType?: string | null;
+  bytes?: number | null;
 }
 
 export interface TelephonyConfig {

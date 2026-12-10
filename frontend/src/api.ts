@@ -88,4 +88,17 @@ export const api = {
   callLogs: (params: Record<string, string | number | boolean | undefined> = {}) =>
     request<{ callLogs: CallLog[]; pagination: Pagination }>(`/api/call-logs${query(params)}`),
   callLog: (id: string) => request<{ callLog: CallLog }>(`/api/call-logs/${id}`),
+  callRecordingMeta: (id: string) =>
+    request<{ recording: { available: boolean; durationSeconds?: number | null; contentType?: string | null; bytes?: number | null } }>(`/api/call-logs/${id}/recording/meta`),
+  callRecordingBlobUrl: async (id: string): Promise<string> => {
+    const token = localStorage.getItem('myconnect.accessToken');
+    const headers = new Headers();
+    if (token) headers.set('authorization', `Bearer ${token}`);
+    const response = await fetch(`${API_BASE_URL}/api/call-logs/${id}/recording`, { headers });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new ApiError(body.message || 'Recording unavailable.', response.status, body.code);
+    }
+    return URL.createObjectURL(await response.blob());
+  },
 };

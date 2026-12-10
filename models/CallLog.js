@@ -67,9 +67,13 @@ const callLogSchema = new mongoose.Schema(
 
         // Recording metadata populated in Phase 4.
         recording: {
+            // URLs issued by the telephony provider. Stored but never returned
+            // to a client; playback only ever goes through /api/call-logs/:id/recording.
             providerUrl: { type: String, default: null },
             storageKey: { type: String, default: null },
-            durationSeconds: { type: Number, default: null }
+            durationSeconds: { type: Number, default: null },
+            contentType: { type: String, default: null },
+            bytes: { type: Number, default: null }
         },
 
         statusHistory: {
@@ -107,6 +111,13 @@ callLogSchema.methods.toSafeObject = function toSafeObject() {
         endedAt: this.endedAt,
         durationSeconds: this.durationSeconds,
         recordingAvailable: Boolean(this.recording && (this.recording.providerUrl || this.recording.storageKey)),
+        // Metadata only; never the provider URL or object key.
+        recording: this.recording ? {
+            available: Boolean(this.recording.providerUrl || this.recording.storageKey),
+            durationSeconds: this.recording.durationSeconds ?? null,
+            contentType: this.recording.contentType ?? null,
+            bytes: this.recording.bytes ?? null
+        } : { available: false, durationSeconds: null, contentType: null, bytes: null },
         statusHistory: this.statusHistory,
         createdAt: this.createdAt,
         updatedAt: this.updatedAt

@@ -26,12 +26,16 @@ const followUpSchema = new mongoose.Schema(
         subject: { type: String, required: true, trim: true, maxlength: 200 },
         notes: { type: String, trim: true, maxlength: 2000 },
         completedAt: { type: Date, default: null },
+        // Set once, when the reminder is delivered, so a follow-up is reminded
+        // exactly once even if the sweep runs more than once.
+        reminderSentAt: { type: Date, default: null },
         outcome: { type: String, trim: true, maxlength: 1000 },
         createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true }
     },
     { timestamps: true }
 );
 
+followUpSchema.index({ status: 1, reminderSentAt: 1, scheduledAt: 1 });
 followUpSchema.index({ organizationId: 1, status: 1, scheduledAt: 1 });
 followUpSchema.index({ organizationId: 1, branchId: 1, assignedTo: 1, scheduledAt: 1 });
 followUpSchema.index({ organizationId: 1, leadId: 1, scheduledAt: -1 });

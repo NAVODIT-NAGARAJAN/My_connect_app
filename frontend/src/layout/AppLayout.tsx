@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useWorkspace } from '../workspace';
 import { RealtimeConnectionStatus } from '../components/RealtimeConnectionStatus';
+import { NotificationCenter } from '../components/NotificationCenter';
 
 const nav = [
   { to: '/', label: 'Overview', icon: '◈' },
@@ -32,6 +33,6 @@ export function AppLayout() {
       <div className="sidebar-spacer" />
       <div className="user-card"><div className="avatar">{initials}</div><div><div className="user-name">{user?.name}</div><div className="user-role">{user?.role.replace('_', ' ')}</div></div><button className="logout" onClick={signOut} title="Sign out">↪</button></div>
     </aside>
-    <div className="main"><header className="topbar"><div className="topbar-context"><strong>{current}</strong><span>/</span> MY CONNECT</div><div className="health"><span className="health-dot" /> System operational <RealtimeConnectionStatus /></div></header><main className="content"><Outlet /></main></div>
+    <div className="main"><header className="topbar"><div className="topbar-context"><strong>{current}</strong><span>/</span> MY CONNECT</div><div className="health"><span className="health-dot" /> System operational <RealtimeConnectionStatus /><NotificationCenter /></div></header><main className="content"><Outlet /></main></div>
   </div>;
 }

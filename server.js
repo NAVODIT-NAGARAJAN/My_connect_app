@@ -4,6 +4,7 @@ require('dotenv').config();
 const createApp = require('./app');
 const logger = require('./utils/logger');
 const realtime = require('./services/realtime');
+const followUpReminders = require('./services/followUpReminders');
 const {
     assertConfig,
     describeMongoTarget,
@@ -51,6 +52,7 @@ async function startServer() {
     const app = createApp({ config });
     const server = require('http').createServer(app);
     realtime.initialize(server, { corsOrigins: config.corsOrigins });
+    followUpReminders.start();
     server.listen(config.port, '127.0.0.1', () => {
         logger.info(`Server running at http://127.0.0.1:${config.port}`);
     });
@@ -58,6 +60,7 @@ async function startServer() {
     // Stop accepting new requests, then close the database cleanly.
     const shutdown = async (signal) => {
         logger.info(`Received ${signal}, shutting down`);
+        followUpReminders.stop();
         await realtime.close();
         server.close(async () => {
             await mongoose.disconnect();

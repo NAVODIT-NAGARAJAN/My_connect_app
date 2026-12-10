@@ -14,14 +14,32 @@ type EventMap = {
   'customer:created': { customer: Customer };
   'customer:updated': { customer: Customer };
   'followup:created': { followUp: FollowUp };
+  'followup:reminder': { followUp: FollowUp; remindAt: string };
   'followup:updated': { followUp: FollowUp };
   'followup:completed': { followUp: FollowUp };
   'employee:online': PresencePayload;
   'employee:offline': PresencePayload;
   'employee:availability_changed': PresencePayload;
-  'dashboard:metrics_updated': Record<string, unknown>;
-  'notification:new': { title: string; message: string; type?: string };
+  'dashboard:metrics_updated': { metrics: DashboardMetrics };
+  'notification:new': NotificationPayload;
+  'session:revoked': { code: string };
 };
+
+export interface DashboardMetrics {
+  organizationId: string;
+  customers: number;
+  leads: number;
+  openLeads: number;
+  followUpsDue: number;
+  callsToday: number;
+  generatedAt: string;
+}
+
+export interface NotificationPayload {
+  title: string;
+  message: string;
+  type?: string;
+}
 
 export interface PresencePayload {
   employeeId: string;

@@ -14,6 +14,7 @@ const { ValidationError, ConflictError, ForbiddenError } = require('../utils/err
 const { pagination, searchRegex, pageResponse } = require('../utils/crmInput');
 const { recordAudit, snapshotChanges } = require('../utils/audit');
 const { emitAfterSave } = require('../utils/realtime');
+const { publishLater } = require('../services/dashboardMetrics');
 const {
     organizationForRequest,
     scopedListFilter,
@@ -96,6 +97,7 @@ router.post(
 
         const result = safe(customer);
         emitAfterSave('customer:created', customer, { customer: result });
+        publishLater(customer.organizationId);
         res.status(201).json({ message: 'Customer created successfully', customer: result });
     })
 );
@@ -214,6 +216,7 @@ router.patch(
         });
         const result = safe(customer);
         emitAfterSave('customer:updated', customer, { customer: result });
+        publishLater(customer.organizationId);
         res.json({ message: 'Customer updated successfully', customer: result });
     })
 );
@@ -237,6 +240,7 @@ router.delete(
         });
         const result = safe(customer);
         emitAfterSave('customer:updated', customer, { customer: result });
+        publishLater(customer.organizationId);
         res.json({ message: 'Customer deactivated successfully', customer: result });
     })
 );

@@ -23,7 +23,7 @@ const auditLogSchema = new mongoose.Schema(
         action: {
             type: String,
             required: true,
-            enum: ['create', 'update', 'assign', 'deactivate', 'complete', 'cancel'],
+            enum: ['create', 'update', 'assign', 'deactivate', 'complete', 'cancel', 'download'],
             index: true
         },
         resource: { type: String, required: true, maxlength: 64, index: true },

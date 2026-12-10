@@ -21,6 +21,14 @@ function getConfig(env = process.env) {
             .map((item) => item.trim())
             .filter(Boolean),
         trustProxy: env.TRUST_PROXY === 'true',
+        recordingStorage: {
+            bucket: (env.RECORDING_STORAGE_BUCKET || '').trim(),
+            endpoint: (env.RECORDING_STORAGE_ENDPOINT || '').trim().replace(/\/$/, ''),
+            region: (env.RECORDING_STORAGE_REGION || 'auto').trim(),
+            accessKeyId: (env.RECORDING_STORAGE_ACCESS_KEY_ID || '').trim(),
+            secretAccessKey: (env.RECORDING_STORAGE_SECRET_ACCESS_KEY || '').trim(),
+            publicBaseUrl: (env.RECORDING_STORAGE_PUBLIC_BASE_URL || '').trim().replace(/\/$/, '')
+        },
         loginRateLimitMax: Number.parseInt(env.LOGIN_RATE_LIMIT_MAX, 10) || 10,
         loginRateLimitWindowMs:
             Number.parseInt(env.LOGIN_RATE_LIMIT_WINDOW_MS, 10) || 15 * 60 * 1000

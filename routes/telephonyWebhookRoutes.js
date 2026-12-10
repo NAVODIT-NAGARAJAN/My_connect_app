@@ -1,5 +1,6 @@
 const express = require('express');
 const { emitCallEvent } = require('../utils/realtime');
+const { publishLater } = require('../services/dashboardMetrics');
 const crypto = require('crypto');
 
 const CallLog = require('../models/CallLog');
@@ -11,6 +12,20 @@ const asyncHandler = require('../utils/asyncHandler');
 const logger = require('../utils/logger');
 
 const router = express.Router();
+
+// The raw provider payload is kept for debugging, but it is untrusted and
+// unbounded in shape, so only a size-capped copy is ever persisted.
+const MAX_RAW_BYTES = 8 * 1024;
+
+function boundedRaw(body) {
+    try {
+        const serialized = JSON.stringify(body);
+        if (typeof serialized !== 'string' || serialized.length > MAX_RAW_BYTES) return null;
+        return JSON.parse(serialized);
+    } catch (_) {
+        return null;
+    }
+}
 
 // Webhook receiver for telephony providers. Providers POST events here.
 // We respond quickly (providers retry on failure) and process idempotently.
@@ -106,13 +121,15 @@ router.post(
         });
 
         if (existing) {
-            // Record this status transition if it's new
+            // Record this status transition if it's new. A repeated delivery of
+            // a status already recorded changes nothing, so it emits nothing.
             const alreadyHasStatus = existing.statusHistory.some(
                 (h) => String(h.status) === normalizedStatus
             );
             if (!alreadyHasStatus) {
                 existing.statusHistory.push({ status: normalizedStatus, at: new Date() });
             }
+            const statusChanged = existing.status !== normalizedStatus;
             existing.status = normalizedStatus;
             if (body.endedAt || body.endTime) {
                 existing.endedAt = new Date(body.endedAt || body.endTime);
@@ -126,10 +143,11 @@ router.post(
             }
             if (fromNumber) existing.fromNumber = fromNumber;
             if (toNumber) existing.toNumber = toNumber;
-            existing.raw = body;
+            existing.raw = boundedRaw(body);
             await existing.save();
-            emitCallEvent(existing);
-            logger.info('Webhook processed (existing call updated)', { providerCallId, status: normalizedStatus });
+            emitCallEvent(existing, { transitioned: statusChanged });
+            publishLater(existing.organizationId);
+            logger.info('Webhook processed (existing call updated)', { providerCallId, status: normalizedStatus, statusChanged });
             return res.json({ status: 'updated', call: toSafeObject(existing) });
         }
 
@@ -146,7 +164,7 @@ router.post(
             startedAt: body.startedAt || body.startTime ? new Date(body.startedAt || body.startTime) : new Date(),
             answeredAt: normalizedStatus === 'answered' ? new Date() : null,
             statusHistory: [{ status: normalizedStatus, at: new Date() }],
-            raw: body
+            raw: boundedRaw(body)
         });
 
         // Associate with a customer by phone if available.
@@ -164,6 +182,7 @@ router.post(
 
         await callLog.save();
         emitCallEvent(callLog);
+        publishLater(callLog.organizationId);
         logger.info('Webhook processed (new call log created)', { providerCallId, status: normalizedStatus });
         res.status(201).json({ status: 'created', call: toSafeObject(callLog) });
     })
@@ -182,6 +201,24 @@ router.post(
         const config = await TelephonyConfig.findOne({ organizationId }).lean();
         if (!config) {
             throw new ValidationError('No telephony configuration for this organization.');
+        }
+
+        // Twilio signs the raw request with the configured webhook secret.
+        // When a secret is stored, an unsigned or wrongly signed request is
+        // rejected before any call record is written.
+        const webhookSecret = config.webhookSecret ? decrypt(config.webhookSecret) : null;
+        if (config.webhookSecret && !webhookSecret) {
+            throw new ForbiddenError('Webhook verification is unavailable.');
+        }
+        if (webhookSecret) {
+            const signature = req.headers['x-webhook-signature'] || req.headers['x-signature'];
+            if (!signature) {
+                throw new ForbiddenError('Missing webhook signature.');
+            }
+            const rawBody = req.rawBody || JSON.stringify(req.body);
+            if (!verifyWebhookSignature(rawBody, webhookSecret, signature)) {
+                throw new ForbiddenError('Invalid webhook signature.');
+            }
         }
 
         // Extract Twilio-specific fields
@@ -208,10 +245,12 @@ router.post(
             if (!alreadyHasStatus) {
                 existing.statusHistory.push({ status: normalizedStatus, at: new Date() });
             }
+            const statusChanged = existing.status !== normalizedStatus;
             existing.status = normalizedStatus;
-            existing.raw = req.body;
+            existing.raw = boundedRaw(req.body);
             await existing.save();
-            emitCallEvent(existing);
+            emitCallEvent(existing, { transitioned: statusChanged });
+            publishLater(existing.organizationId);
             // Return TwiML
             res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Thank you for calling.</Say><Hangup/></Response>');
             return;
@@ -228,7 +267,7 @@ router.post(
             toNumber: to,
             startedAt: new Date(),
             statusHistory: [{ status: normalizedStatus, at: new Date() }],
-            raw: req.body
+            raw: boundedRaw(req.body)
         });
 
         if (from) {
@@ -245,6 +284,7 @@ router.post(
 
         await callLog.save();
         emitCallEvent(callLog);
+        publishLater(callLog.organizationId);
 
         // Return TwiML for the call
         res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Thank you for calling. Please hold while we connect you.</Say><Hangup/></Response>');

@@ -2,17 +2,27 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useWorkspace } from '../workspace';
+import { useRealtime } from '../realtimeContext';
 import { ErrorNotice, PageHeader, Panel, StatusPill } from '../components';
 import type { FollowUp, Lead, Organization } from '../types';
 
 export function OverviewPage() {
   const { user } = useAuth();
   const { organizationId } = useWorkspace();
+  const { on } = useRealtime();
   const [counts, setCounts] = useState({ customers: 0, leads: 0, followUps: 0, branches: 0 });
   const [leads, setLeads] = useState<Lead[]>([]);
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [organization, setOrganization] = useState<Organization | null>(null);
   const [error, setError] = useState<unknown>(null);
+
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    const events = ['lead:created', 'lead:updated', 'lead:assigned', 'customer:created', 'customer:updated', 'followup:created', 'followup:updated', 'followup:completed', 'followup:reminder', 'dashboard:metrics_updated'] as const;
+    const removers = events.map((event) => on(event, () => setReloadKey((current) => current + 1)));
+    return () => removers.forEach((remove) => remove());
+  }, [on]);
 
   useEffect(() => {
     let active = true;
@@ -47,7 +57,7 @@ export function OverviewPage() {
     }
     void load();
     return () => { active = false; };
-  }, [organizationId, user?.organizationId]);
+  }, [organizationId, user?.organizationId, reloadKey]);
 
   return <><PageHeader eyebrow="Workspace overview" title={organization?.name || (user?.role === 'super_admin' ? 'Central operations' : 'Your workspace')} description="A live view of your customer relationships and team activity." />
     <ErrorNotice error={error} />

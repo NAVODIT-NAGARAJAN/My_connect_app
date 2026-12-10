@@ -70,11 +70,13 @@ async function stopServer(server) {
 // Real HTTP request helper.
 function makeClient(baseUrl) {
     return async function api(method, urlPath, options = {}) {
-        const headers = { ...(options.headers || {}) };
+        const headers = {};
 
         if (options.body !== undefined) {
             headers['content-type'] = 'application/json';
         }
+
+        Object.assign(headers, options.headers || {});
 
         if (options.token) {
             headers.authorization = `Bearer ${options.token}`;

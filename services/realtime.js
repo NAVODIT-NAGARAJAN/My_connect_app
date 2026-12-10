@@ -11,6 +11,10 @@ const availabilityValues = new Set(['online', 'away', 'busy', 'offline']);
 
 let io = null;
 const presence = new Map();
+// Re-checked every sweep so a deactivated or revoked account cannot keep a
+// socket that was valid when it connected. Kept short so tests can cover it.
+const REVALIDATION_INTERVAL_MS = 15000;
+const STALE_AFTER_MS = 120000;
 
 function roomForOrganization(id) { return `${ORG_PREFIX}${String(id)}`; }
 function roomForBranch(id) { return `${BRANCH_PREFIX}${String(id)}`; }
@@ -122,6 +126,32 @@ function emitPresence(user, event, availability) {
     }
 }
 
+// Force-closes every socket opened by an account that is no longer allowed to
+// stay connected. Returns the number of sockets closed.
+async function revalidateConnections() {
+    if (!io) return 0;
+    const sockets = [...io.sockets.sockets.values()];
+    const ids = [...new Set(sockets.map((socket) => socket.data.user && socket.data.user.id).filter(Boolean))];
+    if (!ids.length) return 0;
+
+    const employees = await Employee.find({ _id: { $in: ids } }).select('isActive organizationId').lean();
+    const byId = new Map(employees.map((employee) => [String(employee._id), employee]));
+
+    let closed = 0;
+    for (const socket of sockets) {
+        const user = socket.data.user;
+        if (!user) continue;
+        const employee = byId.get(user.id);
+        const storedOrg = employee && employee.organizationId ? String(employee.organizationId) : null;
+        if (!employee || employee.isActive === false || storedOrg !== user.organizationId) {
+            socket.emit('session:revoked', { code: employee ? 'ACCOUNT_INACTIVE' : 'INVALID_TOKEN' });
+            socket.disconnect(true);
+            closed += 1;
+        }
+    }
+    return closed;
+}
+
 function installPresence(socket) {
     const user = socket.data.user;
     const becameOnline = addPresence(user);
@@ -212,16 +242,19 @@ function initialize(server, options = {}) {
         });
     });
 
-    const staleInterval = setInterval(() => {
+    const sweepInterval = setInterval(() => {
         const now = Date.now();
         for (const socket of io.sockets.sockets.values()) {
-            if (now - (socket.data.lastSeenAt || now) > 120000) {
+            if (now - (socket.data.lastSeenAt || now) > STALE_AFTER_MS) {
                 socket.disconnect(true);
             }
         }
-    }, 60000);
-    staleInterval.unref();
-    io.once('close', () => clearInterval(staleInterval));
+        revalidateConnections().catch((error) => {
+            logger.error('Realtime session revalidation failed', { message: error.message });
+        });
+    }, REVALIDATION_INTERVAL_MS);
+    sweepInterval.unref();
+    io.once('close', () => clearInterval(sweepInterval));
     return io;
 }
 
@@ -253,6 +286,7 @@ module.exports = {
     getIO,
     close,
     emitScoped,
+    revalidateConnections,
     roomForOrganization,
     roomForBranch,
     roomForEmployee,

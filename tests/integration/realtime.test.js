@@ -5,6 +5,8 @@ const { io: connectSocket } = require('socket.io-client');
 const { startHarness, listen, stopServer, makeClient, TEST_PASSWORD } = require('./helpers/harness');
 const { signAccessToken } = require('../../utils/tokens');
 const realtime = require('../../services/realtime');
+const { encrypt, hashWebhookSignature } = require('../../utils/crypto');
+const followUpReminders = require('../../services/followUpReminders');
 
 const context = {};
 
@@ -110,6 +112,249 @@ describe('MY CONNECT realtime integration', () => {
         const payload = await event;
         assert.equal(payload.customer.name, 'Realtime Customer Updated');
         manager.close();
+    });
+
+    it('keeps one organization from receiving another organization event', async () => {
+        const admin = socket(context.adminToken);
+        const outsider = socket(context.otherToken);
+        try {
+            await Promise.all([waitFor(admin, 'connect'), waitFor(outsider, 'connect')]);
+            const outsiderServerSocket = realtime.getIO().sockets.sockets.get(outsider.id);
+            assert.equal(outsiderServerSocket.rooms.has(`org:${context.orgA._id}`), false);
+
+            const seenByOutsider = [];
+            outsider.on('customer:updated', (payload) => seenByOutsider.push(payload));
+            const seenByAdmin = waitFor(admin, 'customer:updated');
+
+            const Customer = require('../../models/Customer');
+            const customer = await Customer.create({ organizationId: context.orgA._id, branchId: context.branchA._id, name: 'Isolation Customer', phone: '+910000000088' });
+            const update = await api('PATCH', `/api/customers/${customer._id}`, { token: context.adminToken, body: { name: 'Isolation Customer Renamed' } });
+            assert.equal(update.status, 200);
+
+            const payload = await seenByAdmin;
+            assert.equal(payload.customer.name, 'Isolation Customer Renamed');
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            assert.equal(seenByOutsider.length, 0);
+        } finally {
+            admin.close(); outsider.close();
+        }
+    });
+
+    it('delivers an employee-addressed event only to that employee', async () => {
+        const assignee = socket(context.employeeToken);
+        const peer = socket(context.otherToken);
+        try {
+            await Promise.all([waitFor(assignee, 'connect'), waitFor(peer, 'connect')]);
+            const seenByPeer = [];
+            peer.on('lead:assigned', (payload) => seenByPeer.push(payload));
+            const seenByAssignee = waitFor(assignee, 'lead:assigned');
+
+            const Customer = require('../../models/Customer');
+            const Lead = require('../../models/Lead');
+            const customer = await Customer.create({ organizationId: context.orgA._id, branchId: context.branchA._id, name: 'Lead Customer', phone: '+910000000077' });
+            const lead = await Lead.create({ organizationId: context.orgA._id, branchId: context.branchA._id, customerId: customer._id, title: 'Assignable lead', source: 'phone', createdBy: context.admin._id });
+            const assignment = await api('POST', `/api/leads/${lead._id}/assign`, { token: context.adminToken, body: { assignedTo: String(context.employee._id) } });
+            assert.equal(assignment.status, 200);
+
+            const payload = await seenByAssignee;
+            assert.equal(payload.lead.title, 'Assignable lead');
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            assert.equal(seenByPeer.length, 0);
+        } finally {
+            assignee.close(); peer.close();
+        }
+    });
+
+    it('reconnects with the same token after a dropped connection', async () => {
+        const client = connectSocket(`http://127.0.0.1:${httpServer.address().port}`, {
+            auth: { token: context.employeeToken },
+            transports: ['websocket'],
+            reconnection: true,
+            reconnectionDelay: 50
+        });
+        try {
+            await waitFor(client, 'connect');
+            const firstId = client.id;
+            client.io.engine.close();
+            await waitFor(client, 'connect', 8000);
+            assert.equal(client.connected, true);
+            assert.notEqual(client.id, firstId);
+        } finally {
+            client.close();
+        }
+    });
+
+    it('refuses a new connection and drops an open one once the account is inactive', async () => {
+        const client = socket(context.employeeToken);
+        try {
+            await waitFor(client, 'connect');
+            const Employee = require('../../models/Employee');
+            await Employee.updateOne({ _id: context.employee._id }, { isActive: false });
+
+            const rejected = socket(context.employeeToken);
+            const rejection = await waitFor(rejected, 'connect_error');
+            assert.equal(rejection.data.code, 'ACCOUNT_INACTIVE');
+            rejected.close();
+
+            const revoked = waitFor(client, 'session:revoked', 8000);
+            const gone = waitFor(client, 'disconnect', 8000);
+            await realtime.revalidateConnections();
+            const notice = await revoked;
+            assert.equal(notice.code, 'ACCOUNT_INACTIVE');
+            await gone;
+            assert.equal(client.connected, false);
+        } finally {
+            await require('../../models/Employee').updateOne({ _id: context.employee._id }, { isActive: true });
+            client.close();
+        }
+    });
+
+    it('propagates a verified telephony webhook as a call event', async () => {
+        const secret = 'webhook-secret-for-realtime-test';
+        const TelephonyConfig = require('../../models/TelephonyConfig');
+        await TelephonyConfig.create({ organizationId: context.orgA._id, provider: 'other', webhookSecret: encrypt(secret), isEnabled: true });
+
+        const admin = socket(context.adminToken);
+        try {
+            await waitFor(admin, 'connect');
+            const incoming = waitFor(admin, 'call:ringing');
+            const body = { providerCallId: 'CALL-RT-1', direction: 'incoming', status: 'ringing', from: '+910000000066', to: '+910000000055' };
+            const raw = JSON.stringify(body);
+            const response = await api('POST', `/api/telephony/webhooks/${context.orgA._id}/other`, {
+                body,
+                headers: { 'x-webhook-signature': hashWebhookSignature(raw, secret) }
+            });
+            assert.equal(response.status, 201);
+            const payload = await incoming;
+            assert.equal(payload.call.status, 'ringing');
+            assert.equal(payload.call.direction, 'incoming');
+
+            const repeated = [];
+            admin.on('call:ringing', (event) => repeated.push(event));
+            const again = await api('POST', `/api/telephony/webhooks/${context.orgA._id}/other`, {
+                body,
+                headers: { 'x-webhook-signature': hashWebhookSignature(raw, secret) }
+            });
+            assert.equal(again.status, 200);
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            assert.equal(repeated.length, 0);
+        } finally {
+            admin.close();
+        }
+    });
+
+    it('serves recording metadata and bytes without exposing the provider URL', async () => {
+        const http = require('node:http');
+        const CallLog = require('../../models/CallLog');
+        const { storeRecordingBytes } = require('../../utils/recording');
+
+        // A real local HTTP server stands in for a public-read object prefix:
+        // bytes are stored and fetched over HTTP, never invented.
+        const stored = new Map();
+        const storageServer = http.createServer((req, res) => {
+            if (req.method === 'PUT') {
+                const chunks = [];
+                req.on('data', (chunk) => chunks.push(chunk));
+                req.on('end', () => {
+                    stored.set(req.url, Buffer.concat(chunks));
+                    res.statusCode = 200;
+                    res.setHeader('etag', '"test-etag"');
+                    res.end();
+                });
+                return;
+            }
+            const body = stored.get(req.url);
+            if (!body) { res.statusCode = 404; res.end(); return; }
+            res.setHeader('content-type', 'audio/mpeg');
+            res.end(body);
+        });
+        await new Promise((resolve) => storageServer.listen(0, '127.0.0.1', resolve));
+        const storagePort = storageServer.address().port;
+
+        const previousPublicBaseUrl = process.env.RECORDING_STORAGE_PUBLIC_BASE_URL;
+        process.env.RECORDING_STORAGE_PUBLIC_BASE_URL = `http://127.0.0.1:${storagePort}`;
+
+        try {
+            const config = { ...harness.config, recordingStorage: { ...harness.config.recordingStorage, publicBaseUrl: `http://127.0.0.1:${storagePort}` } };
+            const callLog = await CallLog.create({
+                organizationId: context.orgA._id,
+                branchId: context.branchA._id,
+                employeeId: context.employee._id,
+                provider: 'other',
+                providerCallId: 'REC-1',
+                direction: 'incoming',
+                status: 'completed',
+                recording: { providerUrl: 'https://api.twilio.com/2010-04-01/Accounts/AC1/Recordings/RE1.mp3', durationSeconds: 12 }
+            });
+            await storeRecordingBytes({ config, callLog, body: Buffer.from('fake-but-opaque-audio'), contentType: 'audio/mpeg' });
+
+            const meta = await api('GET', `/api/call-logs/${callLog._id}/recording/meta`, { token: context.employeeToken });
+            assert.equal(meta.status, 200);
+            assert.equal(meta.body.recording.available, true);
+            assert.equal('providerUrl' in meta.body.recording, false);
+            assert.equal('storageKey' in meta.body.recording, false);
+
+            const bytes = await fetch(`http://127.0.0.1:${httpServer.address().port}/api/call-logs/${callLog._id}/recording`, { headers: { authorization: `Bearer ${context.employeeToken}` } });
+            assert.equal(bytes.status, 200);
+            assert.equal(bytes.headers.get('content-type'), 'audio/mpeg');
+            assert.equal(await bytes.text(), 'fake-but-opaque-audio');
+
+            const AuditLog = require('../../models/AuditLog');
+            const audit = await AuditLog.findOne({ action: 'download', resource: 'CallLog', resourceId: callLog._id }).lean();
+            assert.ok(audit, 'recording access is audited');
+
+            // A provider URL alone must never be playable or redirected to:
+            // bytes have to be copied into our own, server-keyed storage.
+            const providerOnly = await CallLog.create({
+                organizationId: context.orgA._id,
+                branchId: context.branchA._id,
+                employeeId: context.employee._id,
+                provider: 'other',
+                providerCallId: 'REC-2',
+                direction: 'incoming',
+                status: 'completed',
+                recording: { providerUrl: 'https://api.twilio.com/2010-04-01/Accounts/AC1/Recordings/RE2.mp3' }
+            });
+            const providerMeta = await api('GET', `/api/call-logs/${providerOnly._id}/recording/meta`, { token: context.employeeToken });
+            assert.equal(providerMeta.body.recording.available, true);
+            const providerBytes = await api('GET', `/api/call-logs/${providerOnly._id}/recording`, { token: context.employeeToken });
+            assert.equal(providerBytes.status, 404);
+            assert.equal('url' in providerBytes.body, false);
+            assert.equal('providerUrl' in providerBytes.body, false);
+
+            const outsider = await api('GET', `/api/call-logs/${callLog._id}/recording/meta`, { token: context.otherToken });
+            assert.equal(outsider.status, 404);
+        } finally {
+            if (previousPublicBaseUrl === undefined) delete process.env.RECORDING_STORAGE_PUBLIC_BASE_URL;
+            else process.env.RECORDING_STORAGE_PUBLIC_BASE_URL = previousPublicBaseUrl;
+            await new Promise((resolve) => storageServer.close(resolve));
+        }
+    });
+
+    it('reminds exactly once for a follow-up that is due', async () => {
+        const Customer = require('../../models/Customer');
+        const Lead = require('../../models/Lead');
+        const FollowUp = require('../../models/FollowUp');
+        const customer = await Customer.create({ organizationId: context.orgA._id, branchId: context.branchA._id, name: 'Reminder Customer', phone: '+910000000044' });
+        const lead = await Lead.create({ organizationId: context.orgA._id, branchId: context.branchA._id, customerId: customer._id, title: 'Reminder lead', source: 'phone', createdBy: context.admin._id, assignedTo: context.employee._id });
+        const followUp = await FollowUp.create({ organizationId: context.orgA._id, branchId: context.branchA._id, leadId: lead._id, customerId: customer._id, assignedTo: context.employee._id, createdBy: context.admin._id, scheduledAt: new Date(Date.now() + 5 * 60 * 1000), channel: 'call', subject: 'Call back shortly' });
+
+        const assignee = socket(context.employeeToken);
+        try {
+            await waitFor(assignee, 'connect');
+            const reminded = waitFor(assignee, 'followup:reminder');
+            const delivered = await followUpReminders.deliverDueReminders();
+            assert.equal(delivered, 1);
+            const payload = await reminded;
+            assert.equal(payload.followUp.subject, 'Call back shortly');
+
+            const again = await followUpReminders.deliverDueReminders();
+            assert.equal(again, 0);
+            const stored = await FollowUp.findById(followUp._id).lean();
+            assert.ok(stored.reminderSentAt);
+        } finally {
+            assignee.close();
+        }
     });
 
     it('removes a disconnected socket from the server connection set', async () => {

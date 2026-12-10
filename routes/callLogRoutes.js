@@ -11,6 +11,9 @@ const { pagination, searchRegex, optionalDate, pageResponse } = require('../util
 const { scopedListFilter, organizationForRequest } = require('../utils/crmScope');
 const { recordAudit } = require('../utils/audit');
 const { emitCallEvent } = require('../utils/realtime');
+const { publishLater } = require('../services/dashboardMetrics');
+const { getConfig } = require('../config/env');
+const { recordingMeta, deliverRecording, recordAccess } = require('../utils/recording');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -81,6 +84,45 @@ router.get(
     })
 );
 
+// Recording metadata only. Never includes providerUrl or storageKey, so a
+// client cannot bypass the audited, tenant-scoped download below.
+router.get(
+    '/:id/recording/meta',
+    allowRoles('super_admin', 'org_admin', 'branch_manager', 'employee'),
+    asyncHandler(async (req, res) => {
+        const filter = callFilterForUser(req.user, req.query);
+        filter._id = requiredObjectId(req.params.id, 'call log id');
+        const callLog = await CallLog.findOne(filter);
+        if (!callLog) throw new NotFoundError('Call log not found.');
+        res.json({ recording: recordingMeta(callLog) });
+    })
+);
+
+// Streams the recording bytes for a call the caller may already see (tenant,
+// branch and, for employees, ownership are all enforced by callFilterForUser).
+// Storage is keyed by server-side organization/call IDs; the stored provider
+// URL is never returned to the client.
+router.get(
+    '/:id/recording',
+    allowRoles('super_admin', 'org_admin', 'branch_manager', 'employee'),
+    asyncHandler(async (req, res) => {
+        const filter = callFilterForUser(req.user, req.query);
+        filter._id = requiredObjectId(req.params.id, 'call log id');
+        const callLog = await CallLog.findOne(filter);
+        if (!callLog) throw new NotFoundError('Call log not found.');
+
+        const delivered = await deliverRecording({ config: getConfig(), callLog });
+        if (delivered.kind === 'unavailable') throw new NotFoundError('Recording is not available for this call.');
+
+        await recordAccess({ req, callLog, actorId: req.user.id });
+
+        res.setHeader('Content-Type', delivered.contentType || 'audio/mpeg');
+        if (delivered.bytes) res.setHeader('Content-Length', delivered.bytes);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(delivered.body);
+    })
+);
+
 // Manual lifecycle writes are restricted to administrators. Provider webhooks
 // remain the normal source of call state transitions.
 router.post(
@@ -100,13 +142,13 @@ router.post(
             idempotencyKey: optionalString(req.body.idempotencyKey, 'idempotencyKey', { max: 256 }),
             direction: requiredEnum(req.body.direction, 'direction', CallLog.DIRECTION_VALUES),
             fromNumber: optionalString(req.body.fromNumber, 'fromNumber', { max: 32 }),
-            toNumber: optionalString(req.body.toNumber, 'toNumber', { max: 32 }),
-            statusHistory: [{ status: req.body.status || 'initiated', at: new Date() }]
+            toNumber: optionalString(req.body.toNumber, 'toNumber', { max: 32 })
         });
         applyStatus(callLog, req.body.status || 'initiated');
         await callLog.save();
         await recordAudit({ req, organizationId, actorId: req.user.id, action: 'create', resource: 'CallLog', resourceId: callLog._id });
         emitCallEvent(callLog);
+        publishLater(callLog.organizationId);
         res.status(201).json({ callLog: safe(callLog) });
     })
 );
@@ -129,6 +171,7 @@ router.put(
         await callLog.save();
         await recordAudit({ req, organizationId: callLog.organizationId, branchId: callLog.branchId, actorId: req.user.id, action: 'update', resource: 'CallLog', resourceId: callLog._id });
         emitCallEvent(callLog);
+        publishLater(callLog.organizationId);
         res.json({ callLog: safe(callLog) });
     })
 );
