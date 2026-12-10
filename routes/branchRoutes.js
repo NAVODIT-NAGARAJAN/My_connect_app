@@ -11,6 +11,7 @@ const {
 } = require('../utils/validators');
 
 const { tenantFilter, assertSameOrganization } = require('../utils/tenantScope');
+const { ValidationError } = require('../utils/errors');
 
 const router = express.Router();
 
@@ -50,6 +51,48 @@ router.post(
 
         res.status(201).json({
             message: 'Branch created successfully',
+            branch
+        });
+    })
+);
+
+// PATCH /api/branches/:id — organization administrators can update branch details.
+router.patch(
+    '/:id',
+    allowRoles('super_admin', 'org_admin'),
+    asyncHandler(async (req, res) => {
+        const id = requiredObjectId(req.params.id, 'branch id');
+        const branch = await Branch.findOne(tenantFilter(req.user, { _id: id }));
+
+        if (!branch) {
+            return res.status(404).json({
+                message: 'Branch not found.',
+                code: 'NOT_FOUND'
+            });
+        }
+
+        if (req.body.branchName !== undefined) {
+            branch.branchName = requiredString(req.body.branchName, 'branchName', { max: 200 });
+        }
+        if (req.body.city !== undefined) {
+            branch.city = requiredString(req.body.city, 'city', { max: 100 });
+        }
+        if (req.body.address !== undefined) {
+            branch.address = optionalString(req.body.address, 'address');
+        }
+        if (req.body.state !== undefined) {
+            branch.state = optionalString(req.body.state, 'state', { max: 100 });
+        }
+        if (req.body.isActive !== undefined) {
+            if (typeof req.body.isActive !== 'boolean') {
+                throw new ValidationError('isActive must be a boolean.');
+            }
+            branch.isActive = req.body.isActive;
+        }
+
+        await branch.save();
+        return res.json({
+            message: 'Branch updated successfully',
             branch
         });
     })

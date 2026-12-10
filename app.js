@@ -2,11 +2,18 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const crypto = require('crypto');
 
 const authRoutes = require('./routes/authRoutes');
 const employeeRoutes = require('./routes/employeeRoutes');
 const branchRoutes = require('./routes/branchRoutes');
 const organizationRoutes = require('./routes/organizationRoutes');
+const customerRoutes = require('./routes/customerRoutes');
+const leadRoutes = require('./routes/leadRoutes');
+const followUpRoutes = require('./routes/followUpRoutes');
+const telephonyConfigRoutes = require('./routes/telephonyConfigRoutes');
+const telephonyWebhookRoutes = require('./routes/telephonyWebhookRoutes');
+const callLogRoutes = require('./routes/callLogRoutes');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { getConfig } = require('./config/env');
 
@@ -77,8 +84,18 @@ function createApp(options = {}) {
     }
 
     app.use(helmet());
+    app.use((req, res, next) => {
+        req.id = req.headers['x-request-id'] || crypto.randomUUID();
+        res.setHeader('x-request-id', req.id);
+        next();
+    });
     app.use(cors(buildCorsOptions(config)));
-    app.use(express.json({ limit: '100kb' }));
+    app.use(express.json({
+        limit: '100kb',
+        verify(req, _res, buffer) {
+            if (req.originalUrl.startsWith('/api/telephony/webhooks/')) req.rawBody = Buffer.from(buffer);
+        }
+    }));
 
     app.get('/', (req, res) => {
         res.json({ message: 'MY CONNECT backend is running' });
@@ -103,6 +120,12 @@ function createApp(options = {}) {
     app.use('/api/employees', employeeRoutes);
     app.use('/api/employee', employeeRoutes);
     app.use('/api/branches', branchRoutes);
+    app.use('/api/customers', customerRoutes);
+    app.use('/api/leads', leadRoutes);
+    app.use('/api/follow-ups', followUpRoutes);
+app.use('/api/telephony/config', telephonyConfigRoutes);
+app.use('/api/telephony/webhooks', telephonyWebhookRoutes);
+app.use('/api/call-logs', callLogRoutes);
 
     app.use(notFoundHandler);
     app.use(errorHandler);
