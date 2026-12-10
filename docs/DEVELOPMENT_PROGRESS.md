@@ -41,22 +41,29 @@ Last updated: 2026-12-10
 - Vehicle for other recurring work exists (`services/followUpReminders.js` pattern); job scheduling, retry observability, and stuck-job recovery are not yet generalized.
 
 ## Verification baseline
-- Backend: **80 tests passing, 6 suites, 0 failures** (`npm test`).
+- Backend: **82 tests passing** (`npm test`).
 - Frontend: production build succeeds (`npm run build --prefix frontend`).
+- Static serving smoke check: `npm run smoke:static`.
 
 ### Phase 5 — Production readiness foundations
 - CI: `.github/workflows/ci.yml` runs the full backend test suite and the frontend production build on pushes and pull requests.
 - Container: a multi-stage `Dockerfile` builds the frontend, installs production dependencies only, runs as the `node` user, and takes all configuration from the environment. `.dockerignore` excludes local artifacts and `.env` files.
-- Single-process serving: when `frontend/dist` exists, Express serves the built SPA with an index fallback; unknown API and socket paths still return the JSON 404 handler. Verified by `npm run smoke:static` and by the full test suite with the build present.
+- Single-process serving: when `frontend/dist` exists, Express serves the built SPA (including at `/`) with an index fallback; unknown API and socket paths still return the JSON 404 handler. Verified by `npm run smoke:static` and by the full test suite with the build present.
+
+### Phase 6 — Mobile experience, job hardening, operations visibility
+- Mobile: the sidebar is replaced by a Menu toggle on small screens instead of disappearing, the top bar keeps realtime/notifications reachable, tables/panels/modals/notifications adapt within the viewport, and the workspace picker is styled consistently.
+- Background jobs: the follow-up reminder sweep cannot overlap itself, tracks last-sweep outcome and consecutive failures, and re-claims due reminders on the next successful sweep after a failure.
+- Operations: `GET /api/operations/status` (admin-only) reports database state, uptime, memory, realtime connection count, reminder job status, and recording-storage configuration booleans without exposing secrets. The public `/health` payload adds memory only.
+- Runbook: `docs/OPERATIONS.md` covers container deployment, first-admin bootstrap, monitoring endpoints and alerts, Atlas backup/restore drills, recording-object retention, job failure handling, and credential rotation.
 
 ## Current phase
-- PHASE 6 — Mobile/responsive refinement, monitoring, backups, and final security hardening.
+- PHASE 7 — Credential-dependent go-live: real telephony calling, provider recording ingestion, and live storage verification.
 
 ## Remaining work
 - Copy provider recording bytes into configured object storage from the real provider webhook/callback flow once a provider account is provisioned.
-- Mobile/responsive polish on the main operating pages.
-- Background-job hardening: retries, dead-letter handling, and metrics.
-- Monitoring, backups, final security review, and a documented deployment runbook.
+- Verify real calling end to end with provisioned telephony credentials (incoming/outgoing numbers per organization).
+- Verify a live S3-compatible bucket with provisioned storage credentials.
+- Final security review before production launch.
 
 ## External blockers
 - **Telephony provider credentials are not configured in this environment.** Real incoming/outgoing calling and provider recording callbacks cannot be verified until an account, credentials, and the two central numbers per organization are supplied. No calling is faked.

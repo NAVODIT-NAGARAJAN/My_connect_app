@@ -15,6 +15,7 @@ const telephonyConfigRoutes = require('./routes/telephonyConfigRoutes');
 const telephonyWebhookRoutes = require('./routes/telephonyWebhookRoutes');
 const callLogRoutes = require('./routes/callLogRoutes');
 const reportingRoutes = require('./routes/reportingRoutes');
+const operationsRoutes = require('./routes/operationsRoutes');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { getConfig } = require('./config/env');
 
@@ -98,8 +99,16 @@ function createApp(options = {}) {
         }
     }));
 
-    app.get('/', (req, res) => {
-        res.json({ message: 'MY CONNECT backend is running' });
+    // The built frontend mounts at `/` in production (see the static block
+    // below). When no build exists, this JSON response is the smoke signal.
+    app.get('/', (req, res, next) => {
+        const fs = require('fs');
+        const path = require('path');
+        const indexPath = path.join(__dirname, 'frontend', 'dist', 'index.html');
+        if (fs.existsSync(indexPath)) {
+            return res.sendFile(indexPath);
+        }
+        return res.json({ message: 'MY CONNECT backend is running' });
     });
 
     app.get('/health', (req, res) => {
@@ -110,7 +119,11 @@ function createApp(options = {}) {
         res.status(dbState === 'connected' ? 200 : 503).json({
             status: dbState === 'connected' ? 'ok' : 'degraded',
             database: dbState,
-            uptime: process.uptime()
+            uptime: process.uptime(),
+            memory: {
+                rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+                heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024)
+            }
         });
     });
 
@@ -128,6 +141,7 @@ function createApp(options = {}) {
     app.use('/api/telephony/webhooks', telephonyWebhookRoutes);
     app.use('/api/call-logs', callLogRoutes);
     app.use('/api/reports', reportingRoutes);
+    app.use('/api/operations', operationsRoutes);
 
     // Production: serve the built frontend from the same process. The build
     // output is gitignored, so this only activates when frontend/dist exists

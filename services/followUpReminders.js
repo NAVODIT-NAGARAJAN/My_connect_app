@@ -8,10 +8,25 @@ const SWEEP_INTERVAL_MS = 60 * 1000;
 const BATCH_SIZE = 100;
 
 let timer = null;
+let sweepInFlight = false;
+let lastSweep = null;
+let consecutiveFailures = 0;
 
 // Claims due follow-ups one at a time, so two overlapping sweeps cannot both
 // deliver the same reminder, and emits only after the claim is persisted.
 async function deliverDueReminders(now = new Date()) {
+    if (sweepInFlight) {
+        return 0;
+    }
+    sweepInFlight = true;
+    try {
+        return await deliverDueRemindersInternal(now);
+    } finally {
+        sweepInFlight = false;
+    }
+}
+
+async function deliverDueRemindersInternal(now = new Date()) {
     const dueBefore = new Date(now.getTime() + LEAD_TIME_MS);
     let delivered = 0;
 
@@ -35,6 +50,8 @@ async function deliverDueReminders(now = new Date()) {
     }
 
     if (delivered) logger.info('Follow-up reminders delivered', { delivered });
+    lastSweep = { finishedAt: new Date().toISOString(), delivered, ok: true };
+    consecutiveFailures = 0;
     return delivered;
 }
 
@@ -42,7 +59,9 @@ function start() {
     if (timer) return;
     const sweep = () => {
         deliverDueReminders().catch((error) => {
-            logger.error('Follow-up reminder sweep failed', { message: error.message });
+            consecutiveFailures += 1;
+            lastSweep = { finishedAt: new Date().toISOString(), delivered: 0, ok: false, error: error.message };
+            logger.error('Follow-up reminder sweep failed', { message: error.message, consecutiveFailures });
         });
     };
     timer = setInterval(sweep, SWEEP_INTERVAL_MS);
@@ -55,4 +74,15 @@ function stop() {
     timer = null;
 }
 
-module.exports = { start, stop, deliverDueReminders, LEAD_TIME_MS };
+function getStatus() {
+    return {
+        running: Boolean(timer),
+        sweepInFlight,
+        lastSweep,
+        consecutiveFailures,
+        intervalMs: SWEEP_INTERVAL_MS,
+        leadTimeMs: LEAD_TIME_MS
+    };
+}
+
+module.exports = { start, stop, deliverDueReminders, getStatus, LEAD_TIME_MS, SWEEP_INTERVAL_MS };
