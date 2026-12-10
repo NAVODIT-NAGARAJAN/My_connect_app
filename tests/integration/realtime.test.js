@@ -243,6 +243,95 @@ describe('MY CONNECT realtime integration', () => {
         }
     });
 
+    it('captures a provider recording from a completed webhook and ingests it privately', async () => {
+        const http = require('node:http');
+        const CallLog = require('../../models/CallLog');
+        const TelephonyConfig = require('../../models/TelephonyConfig');
+        const { ingestProviderRecording } = require('../../utils/recording');
+        const secret = 'webhook-secret-for-recording-test';
+        await TelephonyConfig.updateOne({ organizationId: context.orgA._id }, {
+            provider: 'twilio',
+            webhookSecret: encrypt(secret),
+            credentials: encrypt(JSON.stringify({ accountSid: 'AC_TEST_SID', authToken: 'test-auth-token' })),
+            isEnabled: true
+        }, { upsert: true });
+
+        // Local HTTP stub stands in for our public-read storage prefix.
+        const stored = new Map();
+        const storageServer = http.createServer((req, res) => {
+            if (req.method === 'PUT') {
+                const chunks = [];
+                req.on('data', (chunk) => chunks.push(chunk));
+                req.on('end', () => { stored.set(req.url, Buffer.concat(chunks)); res.statusCode = 200; res.end(); });
+                return;
+            }
+            const body = stored.get(req.url);
+            if (!body) { res.statusCode = 404; res.end(); return; }
+            res.setHeader('content-type', 'audio/mpeg');
+            res.end(body);
+        });
+        await new Promise((resolve) => storageServer.listen(0, '127.0.0.1', resolve));
+        const storagePort = storageServer.address().port;
+        const previousPublicBaseUrl = process.env.RECORDING_STORAGE_PUBLIC_BASE_URL;
+        process.env.RECORDING_STORAGE_PUBLIC_BASE_URL = `http://127.0.0.1:${storagePort}`;
+
+        const originalFetch = global.fetch;
+        let seenAuth = null;
+        global.fetch = async (url, options = {}) => {
+            if (String(url).startsWith('https://api.twilio.com/')) {
+                seenAuth = options.headers && options.headers.authorization;
+                return new Response(Buffer.from('ingested-audio-bytes'), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+            }
+            return originalFetch(url, options);
+        };
+
+        try {
+            const recordingUrl = 'https://api.twilio.com/2010-04-01/Accounts/AC_TEST_SID/Recordings/RE_TEST.mp3';
+            const body = { providerCallId: 'CALL-REC-1', direction: 'incoming', status: 'completed', from: '+910000000077', to: '+910000000055', RecordingUrl: recordingUrl, RecordingDuration: '42' };
+            const raw = JSON.stringify(body);
+            const response = await api('POST', `/api/telephony/webhooks/${context.orgA._id}/twilio`, {
+                body,
+                headers: { 'x-webhook-signature': hashWebhookSignature(raw, secret) }
+            });
+            assert.equal(response.status, 201);
+            assert.equal('providerUrl' in response.body.call, false);
+            assert.equal(JSON.stringify(response.body).includes('RE_TEST'), false);
+
+            const meta = await api('GET', `/api/call-logs/${response.body.call.id}/recording/meta`, { token: context.adminToken });
+            assert.equal(meta.status, 200);
+            assert.equal(meta.body.recording.available, true);
+            assert.equal(meta.body.recording.durationSeconds, 42);
+
+            const callLog = await CallLog.findById(response.body.call.id);
+            assert.equal(callLog.recording.providerUrl, recordingUrl);
+            // The webhook ingests in the background when storage is configured;
+            // confirm the recorded state matches whatever the webhook did.
+            const storageKeyAfterWebhook = callLog.recording.storageKey;
+
+            const config = { ...harness.config, recordingStorage: { ...harness.config.recordingStorage, publicBaseUrl: `http://127.0.0.1:${storagePort}` } };
+            const storedNow = await ingestProviderRecording({ config, callLog, credentials: { accountSid: 'AC_TEST_SID', authToken: 'test-auth-token' } });
+            // With storage configured, the webhook ingest already copied the
+            // bytes, so the recording is keyed to our own object storage and
+            // the provider URL stays private.
+            assert.ok(callLog.recording.storageKey, 'the webhook ingest copied bytes into our storage');
+            // A repeat ingest is a no-op: it must not re-fetch or duplicate.
+            assert.equal(storedNow, false);
+            assert.ok(seenAuth && seenAuth.startsWith('Basic '), 'provider credentials are used server-side only');
+
+            const bytes = await fetch(`http://127.0.0.1:${httpServer.address().port}/api/call-logs/${callLog._id}/recording`, { headers: { authorization: `Bearer ${context.employeeToken}` } });
+            // The call has no employee association, so the employee must be denied.
+            assert.equal(bytes.status, 404);
+            const adminBytes = await fetch(`http://127.0.0.1:${httpServer.address().port}/api/call-logs/${callLog._id}/recording`, { headers: { authorization: `Bearer ${context.adminToken}` } });
+            assert.equal(adminBytes.status, 200);
+            assert.equal(await adminBytes.text(), 'ingested-audio-bytes');
+        } finally {
+            global.fetch = originalFetch;
+            if (previousPublicBaseUrl === undefined) delete process.env.RECORDING_STORAGE_PUBLIC_BASE_URL;
+            else process.env.RECORDING_STORAGE_PUBLIC_BASE_URL = previousPublicBaseUrl;
+            await new Promise((resolve) => storageServer.close(resolve));
+        }
+    });
+
     it('serves recording metadata and bytes without exposing the provider URL', async () => {
         const http = require('node:http');
         const CallLog = require('../../models/CallLog');

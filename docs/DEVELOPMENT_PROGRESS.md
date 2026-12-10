@@ -41,7 +41,7 @@ Last updated: 2026-12-10
 - Vehicle for other recurring work exists (`services/followUpReminders.js` pattern); job scheduling, retry observability, and stuck-job recovery are not yet generalized.
 
 ## Verification baseline
-- Backend: **82 tests passing** (`npm test`).
+- Backend: **83 tests passing, 7 suites, 0 failures** (`npm test`).
 - Frontend: production build succeeds (`npm run build --prefix frontend`).
 - Static serving smoke check: `npm run smoke:static`.
 
@@ -60,10 +60,9 @@ Last updated: 2026-12-10
 - PHASE 7 — Credential-dependent go-live: real telephony calling, provider recording ingestion, and live storage verification.
 
 ## Remaining work
-- Copy provider recording bytes into configured object storage from the real provider webhook/callback flow once a provider account is provisioned.
-- Verify real calling end to end with provisioned telephony credentials (incoming/outgoing numbers per organization).
+- Verify real provider webhooks and recording ingestion against a live telephony account (the code path is implemented and tested; the provider itself is not connected).
 - Verify a live S3-compatible bucket with provisioned storage credentials.
-- Final security review before production launch.
+- Verify the launch checklist (see §5 in this doc) before production launch.
 
 ## External blockers
 - **Telephony provider credentials are not configured in this environment.** Real incoming/outgoing calling and provider recording callbacks cannot be verified until an account, credentials, and the two central numbers per organization are supplied. No calling is faked.

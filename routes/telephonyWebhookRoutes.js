@@ -10,6 +10,8 @@ const { ValidationError, ForbiddenError } = require('../utils/errors');
 const { verifyWebhookSignature, decrypt } = require('../utils/crypto');
 const asyncHandler = require('../utils/asyncHandler');
 const logger = require('../utils/logger');
+const { ingestProviderRecording } = require('../utils/recording');
+const { getConfig } = require('../config/env');
 
 const router = express.Router();
 
@@ -29,6 +31,41 @@ function boundedRaw(body) {
 
 // Webhook receiver for telephony providers. Providers POST events here.
 // We respond quickly (providers retry on failure) and process idempotently.
+
+// Ingestion is best-effort: the webhook must never fail because a provider
+// recording is slow or missing. A later completed-event delivery retries.
+function scheduleIngest(callLog, telephonyConfig) {
+    if (!callLog || !callLog.recording || !callLog.recording.providerUrl || callLog.recording.storageKey) {
+        return;
+    }
+    let credentials = null;
+    if (telephonyConfig && telephonyConfig.credentials) {
+        try {
+            credentials = JSON.parse(decrypt(telephonyConfig.credentials) || '{}');
+        } catch (error) {
+            credentials = null;
+        }
+    }
+    ingestProviderRecording({ config: getConfig(), callLog, credentials })
+        .then((stored) => {
+            if (stored) logger.info('Provider recording copied to storage', { callLogId: String(callLog._id) });
+        })
+        .catch((error) => {
+            logger.error('Provider recording ingestion failed', { callLogId: String(callLog._id), message: error.message });
+        });
+}
+
+function recordingUrlFrom(body) {
+    if (!body) return null;
+    const value = body.RecordingUrl || body.recordingUrl || body.RecordingURL;
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function recordingSecondsFrom(body) {
+    if (!body) return null;
+    const parsed = Number(body.RecordingDuration || body.recordingDurationSeconds);
+    return Number.isFinite(parsed) ? parsed : null;
+}
 
 function toSafeObject(doc) {
     return {
@@ -143,15 +180,29 @@ router.post(
             }
             if (fromNumber) existing.fromNumber = fromNumber;
             if (toNumber) existing.toNumber = toNumber;
+            // Keep the provider locator private; it is ingested server-side
+            // and never returned by the API.
+            const recordingUrl = recordingUrlFrom(body);
+            if (recordingUrl) {
+                existing.recording = existing.recording || {};
+                existing.recording.providerUrl = recordingUrl;
+                if (body.RecordingDuration) {
+                    const parsed = Number(body.RecordingDuration);
+                    if (Number.isFinite(parsed)) existing.recording.durationSeconds = parsed;
+                }
+            }
             existing.raw = boundedRaw(body);
             await existing.save();
             emitCallEvent(existing, { transitioned: statusChanged });
             publishLater(existing.organizationId);
+            if (normalizedStatus === 'completed') scheduleIngest(existing, config);
             logger.info('Webhook processed (existing call updated)', { providerCallId, status: normalizedStatus, statusChanged });
             return res.json({ status: 'updated', call: toSafeObject(existing) });
         }
 
         // New call log
+        const recordingUrl = recordingUrlFrom(body);
+        const recordingSeconds = recordingSecondsFrom(body);
         const callLog = new CallLog({
             organizationId,
             provider,
@@ -163,6 +214,7 @@ router.post(
             toNumber,
             startedAt: body.startedAt || body.startTime ? new Date(body.startedAt || body.startTime) : new Date(),
             answeredAt: normalizedStatus === 'answered' ? new Date() : null,
+            ...(recordingUrl ? { recording: { providerUrl: recordingUrl, durationSeconds: recordingSeconds } } : {}),
             statusHistory: [{ status: normalizedStatus, at: new Date() }],
             raw: boundedRaw(body)
         });
@@ -183,6 +235,7 @@ router.post(
         await callLog.save();
         emitCallEvent(callLog);
         publishLater(callLog.organizationId);
+        if (normalizedStatus === 'completed') scheduleIngest(callLog, config);
         logger.info('Webhook processed (new call log created)', { providerCallId, status: normalizedStatus });
         res.status(201).json({ status: 'created', call: toSafeObject(callLog) });
     })
@@ -247,10 +300,20 @@ router.post(
             }
             const statusChanged = existing.status !== normalizedStatus;
             existing.status = normalizedStatus;
+            const recordingUrl = recordingUrlFrom(req.body);
+            if (recordingUrl) {
+                existing.recording = existing.recording || {};
+                existing.recording.providerUrl = recordingUrl;
+                if (req.body.RecordingDuration) {
+                    const parsed = Number(req.body.RecordingDuration);
+                    if (Number.isFinite(parsed)) existing.recording.durationSeconds = parsed;
+                }
+            }
             existing.raw = boundedRaw(req.body);
             await existing.save();
             emitCallEvent(existing, { transitioned: statusChanged });
             publishLater(existing.organizationId);
+            if (normalizedStatus === 'completed') scheduleIngest(existing, config);
             // Return TwiML
             res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Thank you for calling.</Say><Hangup/></Response>');
             return;
@@ -266,6 +329,7 @@ router.post(
             fromNumber: from,
             toNumber: to,
             startedAt: new Date(),
+            ...(recordingUrlFrom(req.body) ? { recording: { providerUrl: recordingUrlFrom(req.body), durationSeconds: recordingSecondsFrom(req.body) } } : {}),
             statusHistory: [{ status: normalizedStatus, at: new Date() }],
             raw: boundedRaw(req.body)
         });
@@ -285,6 +349,7 @@ router.post(
         await callLog.save();
         emitCallEvent(callLog);
         publishLater(callLog.organizationId);
+        if (normalizedStatus === 'completed') scheduleIngest(callLog, config);
 
         // Return TwiML for the call
         res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Thank you for calling. Please hold while we connect you.</Say><Hangup/></Response>');
