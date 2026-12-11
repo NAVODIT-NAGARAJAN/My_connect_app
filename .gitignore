@@ -1,9 +1,13 @@
+# Dependencies
+node_modules/
+
 # Miscellaneous
 *.class
 *.log
 *.pyc
 *.swp
 .DS_Store
+Thumbs.db
 .atom/
 .build/
 .buildlog/
@@ -18,10 +22,8 @@ migrate_working_dir/
 *.iws
 .idea/
 
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+# VS Code
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -51,6 +53,10 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+secrets/
+*.pem
+*.key
+*.p12
 
 # Android signing credentials
 android/key.properties
@@ -61,5 +67,13 @@ android/key.properties
 *service-account*.json
 *serviceAccount*.json
 firebase-adminsdk*.json
-*.p12
-*.pem
+
+# Database dumps and backups
+backups/
+dump/
+*.dump
+*.bson
+*.archive
+
+# Runtime logs
+npm-debug.log*
